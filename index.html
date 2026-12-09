@@ -368,16 +368,188 @@ function encMonth(items){return {x:items.map(t=>[t.id,+t.date.slice(8),T2[t.type
 function decMonth(key,body){const y=key.slice(1,5),m=key.slice(5,7);return (body&&body.x||[]).map(r=>({id:r[0],date:`${y}-${m}-${pad(r[1])}`,type:T1[r[2]]||"exp",amount:r[3]/100,cat:r[4]||"",acc:r[5],to:r[6]||"",note:r[7]||""}))}
 const mkey=date=>"m"+date.slice(0,4)+date.slice(5,7);
 
+// Public Supabase project settings. Email OTP uses the token in the Magic Link template.
+const projectURL="https://uoqllfflrokalxsbnenf.supabase.co";
+const publishableKey="sb_publishable_Ol8ngGnWWB3TD0rcykULxA_fb7_ALvS";
+const cloudPrefix="patsy:supabase:"+projectURL+":";
+const sessionKey=cloudPrefix+"session";
+let session=null;
+try{session=JSON.parse(localStorage.getItem(sessionKey)||"null")}catch{}
+let budgetCopy=null, syncing=false, syncTimer, cloudMessage="";
+let emailDraft="", loginStage="email", importSession=null;
+const cloneRecord=x=>JSON.parse(JSON.stringify(x));
+const sameRecord=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const copyKey=id=>cloudPrefix+"budget:"+id;
+
+function cloudRecords(){
+  const records={};
+  for(const [key,value] of Object.entries(cfg)){
+    if(["accounts","exp","inc","payments"].includes(key)){
+      for(const row of value)records[key+"/"+row.id+(key==="payments"?"/"+row.start:"")]=row;
+    }else if(key==="budget"){
+      for(const [mode,b] of Object.entries(value)){
+        records["limit/"+mode]=b.total;
+        for(const [cat,amount] of Object.entries(b.cats))records["catLimit/"+mode+"/"+cat]=amount;
+      }
+    }else records["cfg/"+key]=value;
+  }
+  for(const row of allTx())records["tx/"+row.id]=row;
+  return cloneRecord(records);
+}
+function applyCloudRecords(records){
+  cfg={budget:{month:{total:0,cats:{}},week:{total:0,cats:{}}},accounts:[],exp:[],inc:[],payments:[]};
+  months={};
+  for(const [key,value] of Object.entries(cloneRecord(records))){
+    const [group,id,cat]=key.split("/");
+    if(group==="tx")(months[mkey(value.date)] ||= []).push(value);
+    else if(["accounts","exp","inc","payments"].includes(group))cfg[group].push(value);
+    else if(group==="cfg" && ["v","mode"].includes(id))cfg[id]=value;
+    else if(group==="limit" && cfg.budget[id])cfg.budget[id].total=value;
+    else if(group==="catLimit" && cfg.budget[id])cfg.budget[id].cats[cat]=value;
+  }
+  normalizeCfg();
+}
+function mergeChanges(base,local,remote){
+  const merged={...remote};
+  for(const key of new Set([...Object.keys(base),...Object.keys(local)])){
+    if(sameRecord(base[key],local[key]))continue;
+    if(Object.hasOwn(local,key))merged[key]=local[key];else delete merged[key];
+  }
+  return merged;
+}
+function persistBudget(){
+  try{
+    localStorage.setItem(copyKey(session.user.id),JSON.stringify(budgetCopy));
+    return true;
+  }catch{setStatus("Не удалось сохранить на устройстве. Скопируйте резервную копию.","err");return false}
+}
+function saveCloudLocal(){
+  budgetCopy.local=cloudRecords();
+  if(persistBudget()){cloudMessage="На устройстве · ждёт синхронизации";setStatus();scheduleSync()}
+}
+function scheduleSync(delay=500){
+  clearTimeout(syncTimer);
+  if(session && budgetCopy && navigator.onLine)syncTimer=setTimeout(syncBudget,delay);
+}
+async function cloudRequest(path,body,token){
+  const response=await fetch(projectURL+path,{
+    method:body===undefined?"GET":"POST",cache:"no-store",
+    headers:{apikey:publishableKey,...(token?{Authorization:"Bearer "+token}:{}),"Content-Type":"application/json"},
+    body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout?.(20000)
+  });
+  if(!response.ok)throw Object.assign(new Error("Supabase "+response.status),{status:response.status});
+  return response.status===204?null:response.json();
+}
+async function syncBudget(){
+  if(!session || !budgetCopy || syncing || !navigator.onLine)return;
+  syncing=true;
+  const owner=session.user.id;
+  try{
+    if(session.expires_at<Date.now()/1000+90){
+      const renewed=await cloudRequest("/auth/v1/token?grant_type=refresh_token",{refresh_token:session.refresh_token});
+      if(renewed.user.id!==owner)throw new Error("account changed");
+      localStorage.setItem(sessionKey,JSON.stringify(renewed));session=renewed;
+    }
+    const [remote]=await cloudRequest("/rest/v1/patsy_budgets?select=revision,records&owner=eq."+encodeURIComponent(owner),undefined,session.access_token);
+    const sent=cloneRecord(budgetCopy.local);
+    const server=remote?.records||{};
+    const merged=budgetCopy.importing?{...sent,...server}:mergeChanges(budgetCopy.base,sent,server);
+    if(!remote || !sameRecord(server,merged)){
+      const saved=await cloudRequest("/rest/v1/rpc/patsy_save",{expected:remote?.revision||0,payload:merged},session.access_token);
+      if(!saved){scheduleSync(300);return}
+    }
+    const local=mergeChanges(sent,budgetCopy.local,merged);
+    const changed=!sameRecord(budgetCopy.local,local);
+    budgetCopy={base:merged,local,importing:false};
+    if(!persistBudget())return;
+    if(changed){
+      const previousMode=cfg.mode;
+      applyCloudRecords(local);
+      if(cfg.mode!==previousMode)pStart=periodStart(cfg.mode,todayStr());
+      render();
+    }
+    const clean=sameRecord(merged,local);
+    cloudMessage=clean?"Сохранено в облаке Supabase":"На устройстве · ждёт синхронизации";
+    scheduleSync(clean?45000:0);
+  }catch(error){
+    const expired=[400,401].includes(error.status);
+    const needLogin=expired && !cloudMessage.includes("повторно");
+    cloudMessage=expired?"На устройстве · войдите повторно в настройках":"На устройстве · ждёт синхронизации";
+    if(needLogin && view==="settings")render();
+    scheduleSync(30000);
+  }finally{syncing=false;setStatus()}
+}
+function cloudPanel(){
+  if(!projectURL||!publishableKey)return "";
+  let fields;
+  if(importSession){
+    fields=`<p>Перенести операции с этого устройства (${allTx().length}) и настройки в аккаунт ${esc(importSession.user.email)}? При совпадении записей сохранится облачная версия.</p>
+    <button class="btn" name="choice" value="import">Перенести и подключить</button><button class="btn ghost" name="choice" value="remote">Использовать данные аккаунта</button>`;
+  }else if(loginStage==="code"){
+    fields=`<label>Код из письма для ${esc(emailDraft)}<input class="inp" name="code" autocomplete="one-time-code" inputmode="numeric" required></label><button class="btn">Войти</button>`;
+  }else if(session && !cloudMessage.includes("повторно")){
+    fields=`<p>${esc(session.user.email)}</p><button class="btn ghost" name="choice" value="sync">Синхронизировать</button><button class="btn ghost" name="choice" value="logout">Выйти на устройстве</button>`;
+  }else{
+    fields='<label>Email<input class="inp" name="email" type="email" autocomplete="email" required></label><button class="btn">Получить код</button>';
+  }
+  return `<div><h2>Облачный аккаунт</h2><form id="cloudForm" class="card stack">${fields}</form></div>`;
+}
+async function cloudSubmit(form,choice){
+  if(form.dataset.busy)return;
+  form.dataset.busy="1";
+  try{
+    if(choice==="sync"){await syncBudget();return}
+    if(choice==="logout"){
+      if(syncing || !sameRecord(budgetCopy.base,budgetCopy.local) || budgetCopy.importing){toast("Сначала дождитесь синхронизации");return}
+      localStorage.removeItem(sessionKey);localStorage.removeItem(copyKey(session.user.id));location.reload();return;
+    }
+    if(importSession){
+      const auth=importSession;
+      const local=choice==="import"?cloudRecords():{};
+      if(choice!=="import" && choice!=="remote")return;
+      const [row]=await cloudRequest("/rest/v1/patsy_budgets?select=records&owner=eq."+encodeURIComponent(auth.user.id),undefined,auth.access_token);
+      const initial=row?{...local,...row.records}:choice==="import"?local:defaultCloudRecords();
+      const saved={base:row?.records||{},local:initial,importing:false};
+      localStorage.setItem(copyKey(auth.user.id),JSON.stringify(saved));
+      localStorage.setItem(sessionKey,JSON.stringify(auth));location.reload();return;
+    }
+    if(loginStage==="code"){
+      const auth=await cloudRequest("/auth/v1/verify",{type:"email",email:emailDraft,token:form.elements.code.value.trim()});
+      if(session && auth.user.id!==session.user.id){toast("Введите код для текущего аккаунта");return}
+      if(localStorage.getItem(copyKey(auth.user.id))){
+        localStorage.setItem(sessionKey,JSON.stringify(auth));location.reload();return;
+      }
+      importSession=auth;
+    }else{
+      emailDraft=form.elements.email.value.trim();
+      await cloudRequest("/auth/v1/otp",{email:emailDraft,create_user:true});
+      loginStage="code";
+    }
+    render();
+  }catch(error){toast(error.status===429?"Слишком много попыток. Попробуйте позже.":"Не удалось подключиться. Проверьте сеть, код и настройки проекта.")}
+  finally{delete form.dataset.busy}
+}
+function defaultCloudRecords(){
+  const previousCfg=cfg, previousMonths=months;
+  try{cfg=DEFAULT_CFG();normalizeCfg();months={};return cloudRecords()}
+  finally{cfg=previousCfg;months=previousMonths}
+}
+window.addEventListener("pageshow",event=>{if(session && event.persisted)location.reload()});
+window.addEventListener("online",()=>scheduleSync(0));
+window.addEventListener("offline",()=>{if(budgetCopy){cloudMessage="На устройстве · без сети";setStatus()}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleSync(0)});
+
 let chain=Promise.resolve(), pending=0;
 function queue(fn){pending++;setStatus();chain=chain.then(fn).then(()=>{pending--;setStatus()},e=>{pending--;console.error(e);setStatus("Не удалось сохранить. Проверьте интернет — данные остались на телефоне, попробуйте ещё раз.","err")});return chain}
 function cacheLocal(){if(!hasCloud)return;try{localStorage.setItem("patsy-cache",JSON.stringify({cfg,months}))}catch(e){}}
-function saveMonth(k){cacheLocal();const body=encMonth(months[k]||[]);return queue(async()=>{if((months[k]||[]).length)await writeBlob(k,body);else{const n=chunkCount[k]||1;const rm=[];for(let i=0;i<n;i++)rm.push(k+"_"+i);await Store.removeMany(rm);chunkCount[k]=0}})}
-function saveCfg(){cacheLocal();const c=JSON.parse(JSON.stringify(cfg));return queue(()=>writeBlob("cfg",c))}
+function saveMonth(k){if(budgetCopy)return saveCloudLocal();cacheLocal();const body=encMonth(months[k]||[]);return queue(async()=>{if((months[k]||[]).length)await writeBlob(k,body);else{const n=chunkCount[k]||1;const rm=[];for(let i=0;i<n;i++)rm.push(k+"_"+i);await Store.removeMany(rm);chunkCount[k]=0}})}
+function saveCfg(){if(budgetCopy)return saveCloudLocal();cacheLocal();const c=JSON.parse(JSON.stringify(cfg));return queue(()=>writeBlob("cfg",c))}
 
 function setStatus(msg,cls){
   const s=$("#status");
   if(msg){s.textContent=msg;s.className="status "+(cls||"");return}
   if(!ready)return;
+  if(budgetCopy){s.textContent=cloudMessage||"На устройстве · ждёт синхронизации";s.className="status";return}
   if(pending){s.textContent="Сохраняю…";s.className="status";return}
   if(hasCloud){s.textContent="Сохранено в облаке Telegram";s.className="status ok"}
   else{s.textContent=inTG?"Telegram устарел — данные только на этом устройстве":"Открыто вне Telegram — данные только в этом браузере";s.className="status local"}
@@ -386,7 +558,24 @@ function setStatus(msg,cls){
 async function boot(){
   if(TG){try{TG.ready();TG.expand();applyTheme();TG.onEvent("themeChanged",applyTheme);TG.BackButton.onClick(onBack)}catch(e){}}
   else applyTheme();
-  try{
+  if(session){
+    if(navigator.locks){
+      const acquired=await new Promise(resolve=>{
+        navigator.locks.request(copyKey(session.user.id),{ifAvailable:true},lock=>{
+          resolve(Boolean(lock));
+          if(lock)return new Promise(release=>window.addEventListener("pagehide",release,{once:true}));
+        }).catch(()=>resolve(false));
+      });
+      if(!acquired){
+        document.body.textContent="Patsy уже открыт в другой вкладке. Закройте её и обновите эту страницу.";
+        return;
+      }
+    }
+    budgetCopy=JSON.parse(localStorage.getItem(copyKey(session.user.id))||"null");
+    if(!budgetCopy){setStatus("Локальная копия аккаунта недоступна. Войдите снова.","err");localStorage.removeItem(sessionKey);location.reload();return}
+    applyCloudRecords(budgetCopy.local);
+    scheduleSync(0);
+  }else try{
     const keys=await Store.keys();
     const vals=await Store.getMany(keys.filter(k=>/^(cfg|m\d{6})_\d+$/.test(k)));
     const blobs=decodeBlobs(vals);
@@ -601,6 +790,7 @@ function renderSettings(){
       <form class="addrow" data-addcat="${t}"><input class="inp" id="newcat-${t}" placeholder="Новая категория" maxlength="30"><button class="btn ghost">Добавить</button></form>
     </div></div>`;
   $("#v-settings").innerHTML=`
+    ${cloudPanel()}
     <div id="budget"><h2>Бюджет</h2><div class="card stack">
       <div class="seg two-col" role="group" aria-label="Период бюджета">
         <button data-budedit="week" aria-pressed="${budEdit==="week"}">На неделю</button>
@@ -628,7 +818,7 @@ function renderSettings(){
       <button class="btn ghost" id="addHome">Добавить на экран «Домой»</button>
     </div></div>`:""}
     <div><h2>Резервная копия</h2><div class="card stack">
-      <div class="hint">${hasCloud?"Данные хранятся в облаке Telegram и доступны в этом боте на всех ваших устройствах.":"Сейчас данные хранятся только в этом браузере."} Всего операций: ${allTx().length}. Копию можно сохранить себе в «Избранное» в Telegram.</div>
+      <div class="hint">${budgetCopy?"Данные аккаунта хранятся на устройстве и синхронизируются с Supabase.":hasCloud?"Данные хранятся в облаке Telegram и доступны в этом боте на всех ваших устройствах.":"Сейчас данные хранятся только в этом браузере."} Всего операций: ${allTx().length}. Копию можно сохранить себе в «Избранное» в Telegram.</div>
       <button class="btn ghost" id="bkCopy">Скопировать резервную копию</button>
       <textarea class="inp" id="bkText" placeholder="Вставьте сюда резервную копию, чтобы восстановить данные" aria-label="Резервная копия"></textarea>
       <button class="btn danger" id="bkRestore">Восстановить из копии</button>
@@ -785,6 +975,7 @@ $("#app").addEventListener("click",async e=>{
 });
 $("#app").addEventListener("submit",e=>{
   const f=e.target;e.preventDefault();
+  if(f.id==="cloudForm"){cloudSubmit(f,e.submitter?.value);return}
   if(f.id==="addBill"||f.dataset.billUpdate){
     const values=new FormData(f);
     const amount=parseAmount(values.get("amount"));
