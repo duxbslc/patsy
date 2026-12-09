@@ -486,11 +486,11 @@ function cloudPanel(){
     fields=`<p>Перенести операции с этого устройства (${allTx().length}) и настройки в аккаунт ${esc(importSession.user.email)}? При совпадении записей сохранится облачная версия.</p>
     <button class="btn" name="choice" value="import">Перенести и подключить</button><button class="btn ghost" name="choice" value="remote">Использовать данные аккаунта</button>`;
   }else if(loginStage==="code"){
-    fields=`<label>Код из письма для ${esc(emailDraft)}<input class="inp" name="code" autocomplete="one-time-code" inputmode="numeric" required></label><button class="btn">Войти</button>`;
+    fields=`<label>Ссылка или код из письма для ${esc(emailDraft)}<input class="inp" name="code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required></label><p class="hint">Удерживайте кнопку входа в письме, выберите «Скопировать ссылку» и вставьте её сюда.</p><button class="btn">Войти</button>`;
   }else if(session && !cloudMessage.includes("повторно")){
     fields=`<p>${esc(session.user.email)}</p><button class="btn ghost" name="choice" value="sync">Синхронизировать</button><button class="btn ghost" name="choice" value="logout">Выйти на устройстве</button>`;
   }else{
-    fields='<label>Email<input class="inp" name="email" type="email" autocomplete="email" required></label><button class="btn">Получить код</button>';
+    fields='<label>Email<input class="inp" name="email" type="email" autocomplete="email" required></label><button class="btn">Получить письмо</button>';
   }
   return `<div><h2>Облачный аккаунт</h2><form id="cloudForm" class="card stack">${fields}</form></div>`;
 }
@@ -514,7 +514,22 @@ async function cloudSubmit(form,choice){
       localStorage.setItem(sessionKey,JSON.stringify(auth));location.reload();return;
     }
     if(loginStage==="code"){
-      const auth=await cloudRequest("/auth/v1/verify",{type:"email",email:emailDraft,token:form.elements.code.value.trim()});
+      const value=form.elements.code.value.trim();
+      let proof;
+      if(/^\d{4,12}$/.test(value)){
+        proof={type:"email",email:emailDraft,token:value};
+      }else{
+        let link;
+        try{link=new URL(value)}catch{}
+        const type=link?.searchParams.get("type");
+        const hash=link?.searchParams.get("token");
+        if(link?.origin!==projectURL || link.pathname!=="/auth/v1/verify" || !["signup","magiclink","email"].includes(type) || !hash){
+          toast("Скопируйте ссылку с кнопки в новом письме Supabase.");return
+        }
+        proof={type,token_hash:hash};
+      }
+      const auth=await cloudRequest("/auth/v1/verify",proof);
+      if(auth.user.email?.toLowerCase()!==emailDraft.toLowerCase()){toast("Используйте письмо для указанного email.");return}
       if(session && auth.user.id!==session.user.id){toast("Введите код для текущего аккаунта");return}
       if(localStorage.getItem(copyKey(auth.user.id))){
         localStorage.setItem(sessionKey,JSON.stringify(auth));location.reload();return;
@@ -526,7 +541,7 @@ async function cloudSubmit(form,choice){
       loginStage="code";
     }
     render();
-  }catch(error){toast(error.status===429?"Слишком много попыток. Попробуйте позже.":"Не удалось подключиться. Проверьте сеть, код и настройки проекта.")}
+  }catch(error){toast(error.status===429?"Слишком много попыток. Попробуйте позже.":"Не удалось подключиться. Проверьте сеть и используйте новое письмо.")}
   finally{delete form.dataset.busy}
 }
 function defaultCloudRecords(){
