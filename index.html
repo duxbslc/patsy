@@ -394,6 +394,7 @@ async function boot(){
   try{const sp=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param;if(sp==="add")openSheet();else if(sp==="income"){openSheet();fType="inc";syncType()}}catch(e){}
 }
 function normalizeCfg(){
+  if(!Array.isArray(cfg.payments))cfg.payments=[];
   const d=DEFAULT_CFG();
   cfg.mode=cfg.mode==="week"?"week":"month";
   cfg.budget=cfg.budget||d.budget;
@@ -453,20 +454,66 @@ function txRow(t){
 const emptyBox=(t,x)=>`<div class="list"><div class="empty"><b>${t}</b>${x}</div></div>`;
 const pWord=()=>cfg.mode==="week"?"неделю":"месяц";
 
+
+function paymentMonth(){
+  const today=todayStr();
+  return periodStart("month",cfg.mode==="week" && today>=pStart && today<periodEnd("week",pStart)?today:pStart);
+}
+function monthPayments(start){
+  const last=addDays(periodEnd("month",start),-1);
+  const transactions=new Map(allTx().filter(t=>t.type==="exp").map(t=>[t.id,t]));
+  return cfg.payments.filter(p=>p.start<=start && (!p.end || start<p.end)).map(p=>{
+    const id="bill-"+p.id+"-"+start;
+    const date=start.slice(0,8)+pad(Math.min(p.day,Number(last.slice(8))));
+    return {p,id,date,paid:transactions.get(id),skipped:p.skips.includes(start)};
+  }).sort((a,b)=>a.date.localeCompare(b.date));
+}
+function paymentOptions(list){
+  return list.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+}
+function paymentsPanel(rows){
+  const pending=rows.filter(r=>!r.paid && !r.skipped);
+  if(cfg.mode==="week"){
+    const next=pending[0];
+    return `<div class="card"><button class="link" data-payment-month>Платежи месяца</button>${next?`<p>${next.date.slice(8)} ${MGEN[Number(next.date.slice(5,7))-1]} · ${esc(next.p.name)} · ${rub(next.p.amount)}</p>`:""}</div>`;
+  }
+  const lines=rows.map(({p,date,paid,skipped})=>`<div class="stack">
+    <strong>${date.slice(8)} ${MGEN[Number(date.slice(5,7))-1]} · ${esc(p.name)} · ${rub(paid?paid.amount:p.amount)}</strong>
+    ${paid?`<button class="link" data-edit="${esc(paid.id)}">Оплачено · изменить операцию</button>`:
+      skipped?`<button class="link" data-bill-skip="${esc(p.id)}">Пропущено · вернуть</button>`:
+      `<div><button class="cta" data-bill-pay="${esc(p.id)}">Оплачено</button> <button class="link" data-bill-skip="${esc(p.id)}">Пропустить месяц</button></div>`}
+    <details><summary>Настроить платёж</summary>
+      <form class="stack" data-bill-update="${esc(p.id)}"><label>Сумма со следующего месяца, ₽<input class="inp" name="amount" type="number" step=".01" min=".01" required value="${Number(p.amount)}"></label>
+      <button class="link">Сохранить сумму</button></form>
+      <button class="link" data-bill-stop="${esc(p.id)}">Остановить со следующего месяца</button></details>
+    </div>`).join("<hr>");
+  return `<div><h2>Платежи месяца</h2><div class="card stack">${lines}
+    <details><summary>Добавить ежемесячный платёж</summary><form id="addBill" class="stack">
+    <label>Название<input class="inp" name="title" maxlength="80" required></label>
+    <label>Сумма, ₽<input class="inp" name="amount" type="number" min=".01" step=".01" required></label>
+    <label>День месяца<input class="inp" name="day" type="number" min="1" max="31" required></label>
+    <label>Счёт<select class="inp" name="account">${paymentOptions(cfg.accounts)}</select></label>
+    <label>Категория<select class="inp" name="category">${paymentOptions(cfg.exp)}</select></label>
+    <button class="cta">Добавить платёж</button></form></details></div></div>`;
+}
+
 function renderHome(){
   const {start,end}=curRange();const items=txIn(start,end);const {inc,exp}=totals(items);
   const bud=cfg.budget[cfg.mode];const limit=+bud.total||0;
   const bal=balances();const total=Object.values(bal).reduce((s,v)=>s+v,0);
+  const bills=monthPayments(paymentMonth());
+  const reserved=cfg.mode==="month"?bills.reduce((sum,r)=>sum+(r.paid||r.skipped?0:r.p.amount),0):0;
+  const spent=cfg.mode==="week"?totals(items.filter(t=>!String(t.id).startsWith("bill-"))).exp:exp;
   let hero;
   if(limit>0){
-    const left=limit-exp, ratio=exp/limit, dl=daysLeft(start,end);
+    const left=limit-spent-reserved, ratio=(spent+reserved)/limit, dl=daysLeft(start,end);
     const elapsed=Math.min(1,Math.max(0,daysBetween(start,todayStr())/daysBetween(start,end)));
     const isCur=todayStr()>=start&&todayStr()<end;
     hero=`<div class="hero">
-      <div><div class="lbl">${left>=0?"Осталось в бюджете":"Перерасход"} на ${pWord()}</div>
+      <div><div class="lbl">${left<0?"Сверх бюджета": "Свободно на повседневные траты"} на ${pWord()}</div>
         <div class="big num ${left<0?"over":""}">${esc(nf.format(Math.abs(Math.round(left))))}<small>₽</small></div></div>
       <div class="meter" title="Потрачено ${Math.round(ratio*100)}%"><i style="width:${Math.min(100,ratio*100)}%;background:${meterColor(ratio)}"></i>${isCur?`<b style="left:${elapsed*100}%" title="Сегодня"></b>`:""}</div>
-      <div class="sub num"><span>Потрачено ${rub(exp)} из ${rub(limit)}</span>${dl>0&&left>0?`<span>≈ ${rub(Math.floor(left/dl))} в день · ${dl} дн.</span>`:""}</div>
+      <div class="sub num"><span>Потрачено ${rub(spent)} из ${rub(limit)}${reserved?" · Зарезервировано "+rub(reserved):""}</span>${dl>0&&left>0?`<span>≈ ${rub(Math.floor(left/dl))} в день · ${dl} дн.</span>`:""}</div>
       <div class="flow num"><div><span>Доходы</span><b>${rub(inc)}</b></div><div><span>Расходы</span><b>${rub(exp)}</b></div><div><span>На счетах</span><b>${rub(total)}</b></div></div>
     </div>`;
   } else {
@@ -483,7 +530,7 @@ function renderHome(){
       const c=cfg.exp.find(c=>c.id===id);const s=byCat[id]||0;const r=s/v;
       return `<div class="brow"><div class="t"><span>${esc(c.name)}</span><span class="num ${s>v?"neg":""}">${rub(s)} / ${rub(+v)}</span></div><div class="bar"><i style="width:${Math.min(100,r*100)}%;background:${meterColor(r)}"></i></div></div>`}).join("")}</div></div>`:"";
   const recent=sorted(items).slice(0,5);
-  $("#v-home").innerHTML=hero+catBlock+`
+  $("#v-home").innerHTML=hero+paymentsPanel(bills)+catBlock+`
     <div><h2>Счета</h2><div class="accs">${cfg.accounts.map(a=>`<div class="acc"><span>${esc(a.name)}</span><b class="num ${bal[a.id]<0?"neg":""}">${rub(bal[a.id])}</b></div>`).join("")}</div></div>
     <div><div class="row-h"><h2>Последние операции</h2>${recent.length?`<button class="link" data-go="ops">Все</button>`:""}</div>
       ${recent.length?`<div class="list">${recent.map(txRow).join("")}</div>`:emptyBox("Пока пусто","Нажмите «+», чтобы записать первый расход или доход.")}</div>`;
@@ -511,7 +558,7 @@ function renderStats(){
     :`<div class="empty"><b>Нет расходов</b>Когда появятся расходы за этот период, здесь будет разбивка по категориям.</div>`;
   const ps=[];for(let i=5;i>=0;i--)ps.push(shiftPeriod(cfg.mode,pStart,-i));
   const tots=ps.map(p=>({p,...totals(txIn(p,periodEnd(cfg.mode,p)))}));
-  const limit=+cfg.budget[cfg.mode].total||0;
+  const limit=cfg.mode==="week" && cfg.payments.length?0:+cfg.budget[cfg.mode].total||0;
   const max=Math.max(1,limit,...tots.map(t=>Math.max(t.inc,t.exp)));
   const bars=tots.map(t=>`<button class="bcol" data-period="${t.p}" aria-current="${t.p===pStart}" title="${esc(periodLabel(cfg.mode,t.p))}: доходы ${rub(t.inc)}, расходы ${rub(t.exp)}">
       <div class="pair">${limit?`<div class="limit-line" style="bottom:${limit/max*100}%"></div>`:""}<div class="b i" style="height:${t.inc/max*100}%"></div><div class="b e" style="height:${t.exp/max*100}%"></div></div>
@@ -627,6 +674,9 @@ $("#txForm").addEventListener("submit",e=>{
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){$("#fErr").textContent="Укажите дату.";return}
   if(!tr&&!fCat){$("#fErr").textContent="Выберите категорию.";return}
   if(tr&&$("#fAcc").value===$("#fTo").value){$("#fErr").textContent="Выберите два разных счёта.";return}
+  if(editing && String(editing.id).startsWith("bill-") && (fType!=="exp" || date.slice(0,7)!==editing.date.slice(0,7))){
+    $("#fErr").textContent="Для платежа месяца выберите расход и дату в том же месяце.";return
+  }
   const tx={id:editing?editing.id:uid(),date,type:fType,amount,cat:tr?"":fCat,acc:$("#fAcc").value,to:tr?$("#fTo").value:"",note:$("#fNote").value.trim()};
   const touched=new Set([mkey(date)]);
   if(editing){const ok=mkey(editing.date);months[ok]=(months[ok]||[]).filter(t=>t.id!==editing.id);touched.add(ok)}
@@ -636,7 +686,7 @@ $("#txForm").addEventListener("submit",e=>{
   closeSheet();haptic("ok");render();
   // budget warning
   if(tx.type==="exp"){const {start,end}=curRange();const lim=+cfg.budget[cfg.mode].total||0;
-    if(lim&&totals(txIn(start,end)).exp>lim)toast("Бюджет на "+pWord()+" превышен");}
+    if(lim&&totals(txIn(start,end).filter(t=>cfg.mode!=="week"||!String(t.id).startsWith("bill-"))).exp>lim)toast("Бюджет на "+pWord()+" превышен");}
 });
 $("#fDel").addEventListener("click",()=>{
   if(!editing)return;
@@ -664,6 +714,34 @@ document.querySelector(".mode").addEventListener("click",e=>{const b=e.target.cl
 document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(b){haptic();go(b.dataset.tab)}});
 $("#app").addEventListener("click",async e=>{
   const t=e.target;
+  if(t.closest("[data-payment-month]")){
+    pStart=paymentMonth();cfg.mode="month";budEdit="month";saveCfg();render();return;
+  }
+  const action=t.closest("[data-bill-pay],[data-bill-skip],[data-bill-stop]");
+  if(action){
+    const start=paymentMonth();
+    const row=monthPayments(start).find(r=>r.p.id===(action.dataset.billPay||action.dataset.billSkip||action.dataset.billStop));
+    if(!row)return;
+    const {p,id,paid,date,skipped}=row;
+    if(action.hasAttribute("data-bill-pay")){
+      if(paid||skipped)return;
+      if(!cfg.accounts.some(a=>a.id===p.acc)||!cfg.exp.some(c=>c.id===p.cat)){toast("Счёт или категория удалены. Создайте новый шаблон.");return}
+      const today=todayStr();
+      const actual=today.slice(0,7)===start.slice(0,7)?today:date;
+      if(actual>today){toast("Дата платежа ещё не наступила");return}
+      const k=mkey(actual);
+      (months[k] ||= []).push({id,date:actual,type:"exp",amount:p.amount,cat:p.cat,acc:p.acc,to:"",note:p.name});
+      saveMonth(k);haptic("ok");
+    }else if(action.hasAttribute("data-bill-skip")){
+      if(paid)return;
+      p.skips=skipped?p.skips.filter(x=>x!==start):p.skips.concat(start);saveCfg();
+    }else{
+      const next=periodEnd("month",start);
+      cfg.payments=cfg.payments.filter(x=>x.id!==p.id || x.start<next);
+      p.end=next;saveCfg();toast("Повторение остановлено");
+    }
+    render();return;
+  }
   const ed=t.closest("[data-edit]");if(ed){const tx=allTx().find(x=>x.id===ed.dataset.edit);if(tx)openSheet(tx);return}
   if(t.id==="addHome"){try{TG.addToHomeScreen()}catch(err){toast("Не получилось — попробуйте через меню «⋮» в Telegram")}return}
   const g=t.closest("[data-go]");if(g){go(g.dataset.go,g.dataset.anchor);return}
@@ -694,6 +772,27 @@ $("#app").addEventListener("click",async e=>{
 });
 $("#app").addEventListener("submit",e=>{
   const f=e.target;e.preventDefault();
+  if(f.id==="addBill"||f.dataset.billUpdate){
+    const values=new FormData(f);
+    const amount=parseAmount(values.get("amount"));
+    if(!(amount>0))return;
+    if(f.dataset.billUpdate){
+      const p=monthPayments(paymentMonth()).find(r=>r.p.id===f.dataset.billUpdate)?.p;
+      const next=periodEnd("month",paymentMonth());
+      if(!p)return;
+      const upcoming=cfg.payments.find(x=>x.id===p.id && x.start===next);
+      if(upcoming)upcoming.amount=amount;
+      else{
+        cfg.payments.push({...p,start:next,amount,skips:p.skips.slice()});
+        p.end=next;
+      }
+    }else{
+      const name=String(values.get("title")).trim();
+      if(!name)return;
+      cfg.payments.push({id:uid(),start:paymentMonth(),name,amount,day:Number(values.get("day")),acc:values.get("account"),cat:values.get("category"),skips:[]});
+    }
+    saveCfg();render();return;
+  }
   if(f.id==="addAcc"){const n=$("#newacc").value.trim();if(!n)return;cfg.accounts.push({id:"a"+uid(),name:n,start:0});saveCfg();render();return}
   if(f.dataset.addcat){const ty=f.dataset.addcat;const n=$("#newcat-"+ty).value.trim();if(!n)return;
     if(cfg[ty].some(c=>c.name.toLowerCase()===n.toLowerCase()))return;
