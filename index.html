@@ -995,9 +995,17 @@ function renderSettings(){
   $("#v-settings").innerHTML=`
     ${cloudPanel()}
     ${inTG?"":`<div><h2>Виджет на iPhone</h2><div class="card stack">
-      <div class="hint">Создайте в Scriptable скрипт Patsy из <a href="./Patsy.js" target="_blank" rel="noopener">этого файла</a>. Скопируйте сводку и запустите скрипт. Затем выберите Patsy в настройках виджета Scriptable.</div>
-      <div class="hint">В буфер попадут дневной лимит и даты неоплаченных платежей на 30 дней. После изменений обновите сводку вручную.</div>
-      <button class="btn" id="widgetCopy">Скопировать сводку</button>
+      <div class="hint">1. В Scriptable нажмите «+», вставьте код и назовите скрипт Patsy.</div>
+      <button class="btn ghost" id="widgetScript">Скопировать код Scriptable</button>
+      ${session?`<div class="hint">2. Создайте ключ, скопируйте его и запустите Patsy в Scriptable. Ключ открывает доступ к суммам бюджета. Не пересылайте его.</div>
+      <button class="btn" id="widgetIssue">Создать ключ виджета</button>
+      <button class="btn" id="widgetKey" hidden>Скопировать ключ</button>
+      <button class="btn ghost" id="widgetRevoke">Отозвать ключ</button>
+      <div class="hint">3. Добавьте виджет Scriptable на нужный экран и выберите Patsy. Для скрытия сумм укажите параметр private. Процент показывает остаток бюджета за период. Смена дня по Москве.</div>`:
+      '<div class="hint">Для автообновления войдите в облачный аккаунт Patsy.</div>'}
+      <details><summary>Ручная сводка и напоминания</summary>
+      <p class="hint">Для работы без облака скопируйте лимит и даты платежей на 30 дней, затем запустите скрипт. Напоминания обновляются вручную.</p>
+      <button class="btn ghost" id="widgetCopy">Скопировать сводку</button></details>
     </div></div>`}
     <div id="budget"><h2>Бюджет</h2><div class="card stack">
       <div class="seg two-col" role="group" aria-label="Период бюджета">
@@ -1151,8 +1159,42 @@ $("#app").addEventListener("touchend",e=>{
   const dx=e.changedTouches[0].clientX-start.x,dy=e.changedTouches[0].clientY-start.y;
   if(Math.abs(dx)>75&&Math.abs(dx)>3*Math.abs(dy))changePeriod(dx<0?1:-1);
 },{passive:true});
+let widgetSecret="";
 document.addEventListener("click",async e=>{
-  if(e.target.id!=="widgetCopy")return;
+  const button=e.target, action=button.id;
+  if(action==="widgetScript"){
+    try{
+      const code=fetch("./Patsy.js",{cache:"no-store"}).then(async response=>{
+        const source=await response.text();
+        if(!response.ok||!source.includes("patsy_widget_read"))throw Error();
+        return new Blob([source],{type:"text/plain"});
+      });
+      await navigator.clipboard.write([new ClipboardItem({"text/plain":code})]);
+      toast("Вставьте код в Scriptable");
+    }catch{toast("Не удалось скопировать код. Проверьте интернет и доступ к буферу.")}
+    return;
+  }
+  if(action==="widgetKey"&&widgetSecret){
+    try{await navigator.clipboard.writeText("patsy:"+widgetSecret);toast("Запустите Patsy в Scriptable")}
+    catch{toast("Разрешите копирование в буфер обмена")}
+    return;
+  }
+  if(session&&(action==="widgetIssue"||action==="widgetRevoke")){
+    const issue=action==="widgetIssue";
+    if(!confirm(issue?"Создать ключ? Предыдущий ключ перестанет работать.":"Остановить обновление всех виджетов? Сохранённые копии останутся на устройствах."))return;
+    const secret=issue?Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join(""):null;
+    const buttons=[$("#widgetIssue"),$("#widgetRevoke")];
+    buttons.forEach(b=>b.disabled=true);
+    try{
+      await cloudRequest("/rest/v1/rpc/patsy_widget_configure",{secret},session.access_token);
+      widgetSecret=secret||"";
+      if($("#widgetKey"))$("#widgetKey").hidden=!issue;
+      toast(issue?"Ключ готов. Нажмите «Скопировать ключ»":"Ключ отозван");
+    }catch{toast("Проверьте интернет и вход в облако")}
+    finally{buttons.forEach(b=>b.disabled=false)}
+    return;
+  }
+  if(action!=="widgetCopy")return;
   const today=todayStr(),month=periodStart("month",today),until=addDays(today,30);
   const dates=new Set();
   for(let m=month;m<until;m=periodEnd("month",m)){
