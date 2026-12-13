@@ -243,14 +243,19 @@ h2{font-size:17px;letter-spacing:-.025em;text-transform:none;color:var(--ink);ma
 .bill-state.skipped::before{background:var(--ink-3)}
 .bill-sum{font-size:17px;letter-spacing:-.02em;overflow-wrap:anywhere;text-align:right}
 .bill-actions{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
-.bill-actions .btn,.bill-add .btn{font-size:14px;padding:12px;flex:auto;border-radius:12px}
+.bill-actions .btn{font-size:14px;padding:12px;flex:auto;border-radius:12px}
 .bill-actions .stack{width:100%;padding-top:10px;border-top:1px solid var(--line)}
-.bill-add{border:0;background:transparent;box-shadow:none}
-.bill-add summary{display:flex;justify-content:center;align-items:center;gap:8px;padding:12px;background:var(--accent);color:var(--accent-ink);border-radius:14px}
-.bill-add summary::before{content:"+";font-size:22px;line-height:1}
-.bill-add[open] summary{background:var(--surface-2);color:var(--ink)}
-.bill-add[open] summary::before{transform:rotate(45deg)}
-.bill-add form{margin-top:10px}
+#billDialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:100dvh;background:transparent;color:var(--ink)}
+#billDialog::backdrop{background:rgba(10,12,11,.45);backdrop-filter:blur(5px)}
+body:has(#billDialog[open]){overflow:hidden}
+#addBill{max-height:92dvh;overscroll-behavior:contain}
+#addBill h2{margin:0;font:600 19px var(--display)}
+#addBill .field>span{font-size:13px;color:var(--ink-2)}
+#addBill .chip{position:relative;cursor:pointer;user-select:none;-webkit-user-select:none;overflow-wrap:anywhere}
+#addBill .chip input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#addBill .chip:has(:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#addBill .chip:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+@media(min-width:900px){#billDialog{margin:auto;max-width:500px}}
 .bill label{font-size:13px;color:var(--ink-2)}
 .bill .inp{margin-top:5px;color:var(--ink)}
 @media(hover:hover){.bill-row:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}}
@@ -348,6 +353,22 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
   <section data-view="payments" id="v-payments" hidden></section>
   <section data-view="stats" id="v-stats" hidden></section>
   <section data-view="settings" id="v-settings" hidden></section>
+  <dialog id="billDialog" aria-labelledby="billHeading">
+    <form id="addBill" class="sheet" autocomplete="off">
+      <div class="grab"></div>
+      <div><h2 id="billHeading">Новый платёж</h2><div class="hint" id="billStart"></div></div>
+      <label class="amount"><input name="amount" aria-label="Сумма в рублях" inputmode="decimal" placeholder="0" pattern="[0-9]+([.,][0-9]{1,2})?" required autofocus><span>₽</span></label>
+      <label class="field"><span>Название</span><input class="inp" name="title" placeholder="Например, аренда" maxlength="80" pattern=".*\S.*" required></label>
+      <div class="field"><span id="billCategoryLabel">Категория</span>
+        <div class="chips" id="billCategories" role="radiogroup" aria-labelledby="billCategoryLabel"></div>
+      </div>
+      <div class="two">
+        <label class="field"><span>Счёт</span><select class="inp" name="account" required></select></label>
+        <label class="field"><span>День месяца</span><input class="inp" name="day" type="number" inputmode="numeric" placeholder="1–31" min="1" max="31" required></label>
+      </div>
+      <div class="two"><button class="btn ghost" type="button" id="billCancel">Отмена</button><button class="btn">Сохранить</button></div>
+    </form>
+  </dialog>
 </div>
 
 <button class="fab" id="fab" aria-label="Добавить операцию" disabled>+<span>Операция</span></button>
@@ -855,13 +876,7 @@ function renderPayments(){
     <div class="acc"><span>Оплачено</span><b>${rub(paidTotal)}</b></div>
     </div></div>
     <div class="bill-list">
-    <details class="bill bill-add" name="monthly-bills"><summary>Новый платёж</summary><form id="addBill" class="card stack">
-    <label>Название<input class="inp" name="title" maxlength="80" required></label>
-    <label>Сумма, ₽<input class="inp" name="amount" type="number" min=".01" step=".01" required></label>
-    <label>День месяца<input class="inp" name="day" type="number" min="1" max="31" required></label>
-    <label>Счёт<select class="inp" name="account">${paymentOptions(cfg.accounts)}</select></label>
-    <label>Категория<select class="inp" name="category">${paymentOptions(cfg.exp)}</select></label>
-    <button class="btn">Добавить ежемесячный платёж</button></form></details>
+    <button class="btn" id="newBill" aria-haspopup="dialog">＋ Новый платёж</button>
     ${lines}</div>`;
 }
 
@@ -1020,6 +1035,22 @@ function go(v,anchor){
 }
 
 /* ================= sheet ================= */
+const billDialog=$("#billDialog"), billForm=$("#addBill");
+function openBill(){
+  billForm.reset();
+  billForm.elements.amount.setCustomValidity("");
+  $("#billStart").textContent="Ежемесячно · Начало — "+periodLabel("month",paymentMonth());
+  billForm.elements.account.innerHTML=paymentOptions(cfg.accounts);
+  $("#billCategories").innerHTML=cfg.exp.map((c,i)=>`<label class="chip">
+    <input type="radio" name="category" value="${esc(c.id)}" ${i===0?"checked":""} required>
+    <i class="sw" style="background:${esc(c.color)}"></i>${esc(c.name)}</label>`).join("");
+  billDialog.showModal();
+  try{TG&&TG.BackButton.show()}catch(e){}
+}
+billForm.elements.amount.addEventListener("input",e=>e.target.setCustomValidity(""));
+$("#billCancel").addEventListener("click",()=>billDialog.close());
+billDialog.addEventListener("click",e=>{if(e.target===billDialog)billDialog.close()});
+billDialog.addEventListener("close",()=>{try{TG&&TG.BackButton.hide()}catch(e){}});
 let editing=null,fType="exp",fCat=null,delArmed=false;
 function openSheet(tx){
   if(!ready)return;
@@ -1039,7 +1070,7 @@ function openSheet(tx){
   if(!tx)setTimeout(()=>$("#fAmount").focus(),60);
 }
 function closeSheet(){$("#sheetWrap").hidden=true;editing=null;try{TG&&TG.BackButton.hide()}catch(e){}}
-function onBack(){if(!$("#sheetWrap").hidden)closeSheet()}
+function onBack(){if(billDialog.open)billDialog.close();else if(!$("#sheetWrap").hidden)closeSheet()}
 function syncType(){
   document.querySelectorAll("#typeSeg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.type===fType));
   const tr=fType==="tr";
@@ -1101,6 +1132,7 @@ document.querySelector(".mode").addEventListener("click",e=>{const b=e.target.cl
 document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(b){haptic();go(b.dataset.tab)}});
 $("#app").addEventListener("click",async e=>{
   const t=e.target;
+  if(t.closest("#newBill")){haptic();openBill();return}
   const settings=t.closest("[data-bill-settings]");
   if(settings){
     const form=document.getElementById(settings.getAttribute("aria-controls"));
@@ -1172,6 +1204,10 @@ $("#app").addEventListener("submit",e=>{
   if(f.id==="addBill"||f.dataset.billUpdate){
     const values=new FormData(f);
     const amount=parseAmount(values.get("amount"));
+    if(f===billForm && !(amount>0)){
+      f.elements.amount.setCustomValidity("Введите сумму больше нуля");
+      f.reportValidity();return;
+    }
     if(!(amount>0))return;
     if(f.dataset.billUpdate){
       const p=monthPayments(paymentMonth()).find(r=>r.p.id===f.dataset.billUpdate)?.p;
@@ -1187,6 +1223,7 @@ $("#app").addEventListener("submit",e=>{
       const name=String(values.get("title")).trim();
       if(!name)return;
       cfg.payments.push({id:uid(),start:paymentMonth(),name,amount,day:Number(values.get("day")),acc:values.get("account"),cat:values.get("category"),skips:[]});
+      billDialog.close();haptic("ok");
     }
     saveCfg();render();return;
   }
