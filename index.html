@@ -45,7 +45,7 @@ if (location.hash.includes("tgWebApp") || window.parent !== window ||
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.4;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer}
+button,summary,[role="button"]{cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [hidden]{display:none!important}
 .num{font-variant-numeric:normal}
@@ -225,8 +225,40 @@ h2{font-size:17px;letter-spacing:-.025em;text-transform:none;color:var(--ink);ma
   linear-gradient(currentColor 0 0) center 14px/18px 2px no-repeat,
   linear-gradient(currentColor 0 0) center 19px/18px 2px no-repeat,
   linear-gradient(currentColor 0 0) 11px 24px/11px 2px no-repeat,var(--surface-2)}
-summary{cursor:pointer;color:var(--accent);font-weight:500;padding-block:6px}
-details[open] summary{margin-bottom:10px}
+.bill-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.bill{background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow)}
+.bill[open]{border-color:var(--accent)}
+.bill summary{list-style:none;border-radius:17px;font-weight:600}
+.bill summary::-webkit-details-marker{display:none}
+.bill-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto 16px;align-items:center;gap:14px;padding:15px 18px}
+.bill-row::after{content:"";width:8px;height:8px;border:solid var(--ink-3);border-width:0 2px 2px 0;transform:rotate(45deg);justify-self:center}
+.bill[open]>.bill-row::after{transform:rotate(225deg)}
+.bill-date{display:grid;place-items:center;line-height:1.15;background:var(--surface-2);border-radius:13px;font-size:18px;padding:6px 0}
+.bill-date small{font-size:11px;color:var(--ink-2)}
+.bill-name{display:grid;gap:4px;overflow-wrap:anywhere}
+.bill-state{display:flex;align-items:center;gap:6px;color:var(--ink-2);font-size:12px;font-weight:500}
+.bill-state::before{content:"";background:var(--mid);width:6px;height:6px;border-radius:50%}
+.bill-state.paid{color:var(--inc)}
+.bill-state.paid::before{background:currentColor}
+.bill-state.skipped::before{background:var(--ink-3)}
+.bill-sum{font-size:17px;letter-spacing:-.02em;overflow-wrap:anywhere;text-align:right}
+.bill-actions{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
+.bill-actions .btn,.bill-add .btn{font-size:14px;padding:12px;flex:auto;border-radius:12px}
+.bill-actions .stack{width:100%;padding-top:10px;border-top:1px solid var(--line)}
+.bill-add{border:0;background:transparent;box-shadow:none}
+.bill-add summary{display:flex;justify-content:center;align-items:center;gap:8px;padding:12px;background:var(--accent);color:var(--accent-ink);border-radius:14px}
+.bill-add summary::before{content:"+";font-size:22px;line-height:1}
+.bill-add[open] summary{background:var(--surface-2);color:var(--ink)}
+.bill-add[open] summary::before{transform:rotate(45deg)}
+.bill-add form{margin-top:10px}
+.bill label{font-size:13px;color:var(--ink-2)}
+.bill .inp{margin-top:5px;color:var(--ink)}
+@media(hover:hover){.bill-row:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}}
+@media(max-width:500px){
+  .bill-row{grid-template-columns:40px minmax(0,1fr) fit-content(38%) 12px;gap:9px;padding:12px 10px}
+  .bill-sum{font-size:15px}
+  .bill-actions{padding:0 10px 10px}
+}
 hr{border:0;border-top:1px solid var(--line);width:100%}
 .period button,.mode button,.chip,.seg button{min-height:38px}
 .period button{width:38px}
@@ -800,29 +832,37 @@ function renderPayments(){
   const rows=monthPayments(paymentMonth());
   const remaining=rows.reduce((sum,r)=>sum+(r.paid||r.skipped?0:r.p.amount),0);
   const paidTotal=rows.reduce((sum,r)=>sum+(r.paid?.amount||0),0);
-  const lines=rows.map(({p,date,paid,skipped})=>`<div class="stack">
-    <strong>${date.slice(8)} ${MGEN[Number(date.slice(5,7))-1]} · ${esc(p.name)} · ${rub(paid?paid.amount:p.amount)}</strong>
-    ${paid?`<button class="link" data-edit="${esc(paid.id)}">Оплачено · изменить операцию</button>`:
-      skipped?`<button class="link" data-bill-skip="${esc(p.id)}">Пропущено · вернуть</button>`:
-      `<div><button class="cta" data-bill-pay="${esc(p.id)}">Оплачено</button> <button class="link" data-bill-skip="${esc(p.id)}">Пропустить месяц</button></div>`}
-    <details><summary>Настроить платёж</summary>
-      <form class="stack" data-bill-update="${esc(p.id)}"><label>Сумма со следующего месяца, ₽<input class="inp" name="amount" type="number" step=".01" min=".01" required value="${Number(p.amount)}"></label>
-      <button class="link">Сохранить сумму</button></form>
-      <button class="link" data-bill-stop="${esc(p.id)}">Остановить со следующего месяца</button></details>
-    </div>`).join("<hr>");
+  const lines=rows.map(({p,date,paid,skipped},i)=>`<details class="bill" name="monthly-bills">
+    <summary class="bill-row">
+      <time class="bill-date" datetime="${date}">${date.slice(8)}<small>${MGEN[Number(date.slice(5,7))-1]}</small></time>
+      <span class="bill-name">${esc(p.name)}
+        <span class="bill-state ${paid?"paid":skipped?"skipped":""}">${paid?"Оплачено":skipped?"Пропущено":"К оплате"}</span>
+      </span>
+      <span class="bill-sum">${rub(paid?paid.amount:p.amount)}</span>
+    </summary>
+    <div class="bill-actions">
+      ${paid?`<button class="btn" data-edit="${esc(paid.id)}">Изменить операцию</button>`:
+        skipped?`<button class="btn" data-bill-skip="${esc(p.id)}">Вернуть в план</button>`:
+        `<button class="btn" data-bill-pay="${esc(p.id)}">Отметить оплату</button>
+         <button class="btn ghost" data-bill-skip="${esc(p.id)}">Пропустить</button>`}
+      <button class="btn ghost" data-bill-settings aria-controls="bill-options-${i}" aria-expanded="false">Настроить</button>
+      <form hidden id="bill-options-${i}" class="stack" data-bill-update="${esc(p.id)}"><label>Сумма со следующего месяца, ₽<input class="inp" name="amount" type="number" step=".01" min=".01" required value="${Number(p.amount)}"></label>
+      <button class="btn">Сохранить сумму</button>
+      <button type="button" class="btn danger" data-bill-stop="${esc(p.id)}">Остановить со следующего месяца</button></form>
+    </div></details>`).join("");
   $("#v-payments").innerHTML=`<div><h2>Платежи месяца</h2><div class="accs">
     <div class="acc"><span>Осталось оплатить</span><b>${rub(remaining)}</b></div>
     <div class="acc"><span>Оплачено</span><b>${rub(paidTotal)}</b></div>
     </div></div>
-    <div class="card stack">
-    <details ${rows.length?"":"open"}><summary>Добавить ежемесячный платёж</summary><form id="addBill" class="stack">
+    <div class="bill-list">
+    <details class="bill bill-add" name="monthly-bills"><summary>Новый платёж</summary><form id="addBill" class="card stack">
     <label>Название<input class="inp" name="title" maxlength="80" required></label>
     <label>Сумма, ₽<input class="inp" name="amount" type="number" min=".01" step=".01" required></label>
     <label>День месяца<input class="inp" name="day" type="number" min="1" max="31" required></label>
     <label>Счёт<select class="inp" name="account">${paymentOptions(cfg.accounts)}</select></label>
     <label>Категория<select class="inp" name="category">${paymentOptions(cfg.exp)}</select></label>
-    <button class="cta">Добавить платёж</button></form></details>
-    ${lines?"<hr>"+lines:""}</div>`;
+    <button class="btn">Добавить ежемесячный платёж</button></form></details>
+    ${lines}</div>`;
 }
 
 function renderHome(){
@@ -1061,6 +1101,13 @@ document.querySelector(".mode").addEventListener("click",e=>{const b=e.target.cl
 document.querySelector(".tabs").addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(b){haptic();go(b.dataset.tab)}});
 $("#app").addEventListener("click",async e=>{
   const t=e.target;
+  const settings=t.closest("[data-bill-settings]");
+  if(settings){
+    const form=document.getElementById(settings.getAttribute("aria-controls"));
+    form.hidden=!form.hidden;
+    settings.setAttribute("aria-expanded",String(!form.hidden));
+    return;
+  }
   const action=t.closest("[data-bill-pay],[data-bill-skip],[data-bill-stop]");
   if(action){
     const start=paymentMonth();
