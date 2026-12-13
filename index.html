@@ -769,6 +769,10 @@ async function boot(){
   if(!/не ответило/.test($("#status").textContent))setStatus();
   render();
   try{const sp=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param;if(sp==="add")openSheet();else if(sp==="income"){openSheet();fType="inc";syncType()}}catch(e){}
+  if(!inTG && location.hash==="#add"){
+    history.replaceState(null,"",location.pathname+location.search);
+    openSheet();
+  }
 }
 function normalizeCfg(){
   if(!Array.isArray(cfg.payments))cfg.payments=[];
@@ -779,11 +783,14 @@ function normalizeCfg(){
   ["accounts","exp","inc"].forEach(k=>{if(!Array.isArray(cfg[k])||!cfg[k].length)cfg[k]=d[k]});
 }
 
+window.matchMedia?.("(prefers-color-scheme: dark)")?.addEventListener?.("change",applyTheme);
 function applyTheme(){
   const root=document.documentElement;
   let dark=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches;
   if(inTG&&TG.colorScheme)dark=TG.colorScheme==="dark";
   root.dataset.theme=dark?"dark":"light";
+  root.style.colorScheme=root.dataset.theme;
+  document.querySelector('meta[name="theme-color"]').content=getComputedStyle(root).getPropertyValue("--bg").trim();
   const tp=TG&&TG.themeParams||{};
   if(tp.secondary_bg_color)root.style.setProperty("--bg",tp.secondary_bg_color);
   if(tp.bg_color){root.style.setProperty("--surface",tp.bg_color)}
@@ -881,16 +888,20 @@ function renderPayments(){
     ${lines}</div>`;
 }
 
+function budgetRemaining(items,bills,limit){
+  const reserved=cfg.mode==="month"?bills.reduce((sum,r)=>sum+(r.paid||r.skipped?0:r.p.amount),0):0;
+  const spent=totals(cfg.mode==="week"?items.filter(t=>!String(t.id).startsWith("bill-")):items).exp;
+  return {spent,reserved,left:limit-spent-reserved};
+}
 function renderHome(){
   const {start,end}=curRange();const items=txIn(start,end);const {inc,exp}=totals(items);
   const bud=cfg.budget[cfg.mode];const limit=+bud.total||0;
   const bal=balances();const total=Object.values(bal).reduce((s,v)=>s+v,0);
   const bills=monthPayments(paymentMonth());
-  const reserved=cfg.mode==="month"?bills.reduce((sum,r)=>sum+(r.paid||r.skipped?0:r.p.amount),0):0;
-  const spent=cfg.mode==="week"?totals(items.filter(t=>!String(t.id).startsWith("bill-"))).exp:exp;
+  const {spent,reserved,left}=budgetRemaining(items,bills,limit);
   let hero;
   if(limit>0){
-    const left=limit-spent-reserved, ratio=(spent+reserved)/limit, dl=daysLeft(start,end);
+    const ratio=(spent+reserved)/limit, dl=daysLeft(start,end);
     const elapsed=Math.min(1,Math.max(0,daysBetween(start,todayStr())/daysBetween(start,end)));
     const isCur=todayStr()>=start&&todayStr()<end;
     hero=`<div class="hero">
@@ -983,6 +994,11 @@ function renderSettings(){
     </div></div>`;
   $("#v-settings").innerHTML=`
     ${cloudPanel()}
+    ${inTG?"":`<div><h2>Виджет на iPhone</h2><div class="card stack">
+      <div class="hint">Создайте в Scriptable скрипт Patsy из <a href="./Patsy.js" target="_blank" rel="noopener">этого файла</a>. Скопируйте сводку и запустите скрипт. Затем выберите Patsy в настройках виджета Scriptable.</div>
+      <div class="hint">В буфер попадут дневной лимит и даты неоплаченных платежей на 30 дней. После изменений обновите сводку вручную.</div>
+      <button class="btn" id="widgetCopy">Скопировать сводку</button>
+    </div></div>`}
     <div id="budget"><h2>Бюджет</h2><div class="card stack">
       <div class="seg two-col" role="group" aria-label="Период бюджета">
         <button data-budedit="week" aria-pressed="${budEdit==="week"}">На неделю</button>
@@ -1068,7 +1084,7 @@ function openSheet(tx){
   $("#fSave").textContent=tx?"Сохранить":"Добавить";
   syncType();$("#sheetWrap").hidden=false;
   try{TG&&TG.BackButton.show()}catch(e){}
-  if(!tx)setTimeout(()=>$("#fAmount").focus(),60);
+  if(!tx)$("#fAmount").focus({preventScroll:true});
 }
 function closeSheet(){$("#sheetWrap").hidden=true;editing=null;try{TG&&TG.BackButton.hide()}catch(e){}}
 function onBack(){if(billDialog.open)billDialog.close();else if(!$("#sheetWrap").hidden)closeSheet()}
@@ -1120,6 +1136,37 @@ function refreshHomeStatus(){try{if(!canHome())return;TG.checkHomeScreenStatus(s
 try{if(TG)TG.onEvent("homeScreenAdded",()=>{toast("Значок добавлен");refreshHomeStatus()})}catch(e){}
 /* ================= global events ================= */
 $("#fab").addEventListener("click",()=>{haptic();openSheet()});
+let swipe;
+$("#app").addEventListener("touchstart",e=>{
+  swipe=null;
+  if(!ready||view==="settings"||billDialog.open||!$("#sheetWrap").hidden||
+     e.touches.length!==1||e.target.closest("input,textarea,select,button,a,[role=button]"))return;
+  const {clientX:x,clientY:y}=e.touches[0];
+  if(x>30&&x<innerWidth-30)swipe={x,y,time:e.timeStamp};
+},{passive:true});
+$("#app").addEventListener("touchcancel",()=>{swipe=null});
+$("#app").addEventListener("touchend",e=>{
+  const start=swipe;swipe=null;
+  if(!start||e.touches.length||e.timeStamp-start.time>600)return;
+  const dx=e.changedTouches[0].clientX-start.x,dy=e.changedTouches[0].clientY-start.y;
+  if(Math.abs(dx)>75&&Math.abs(dx)>3*Math.abs(dy))changePeriod(dx<0?1:-1);
+},{passive:true});
+document.addEventListener("click",async e=>{
+  if(e.target.id!=="widgetCopy")return;
+  const today=todayStr(),month=periodStart("month",today),until=addDays(today,30);
+  const dates=new Set();
+  for(let m=month;m<until;m=periodEnd("month",m)){
+    for(const r of monthPayments(m))if(!r.paid&&!r.skipped&&r.date>=today&&r.date<until)dates.add(r.date);
+  }
+  const start=periodStart(cfg.mode,today),end=periodEnd(cfg.mode,start);
+  const limit=+cfg.budget[cfg.mode].total||0;
+  const {left}=budgetRemaining(txIn(start,end),monthPayments(month),limit);
+  const daily=limit>0?Math.max(0,Math.floor(left/daysLeft(start,end))):null;
+  try{
+    await navigator.clipboard.writeText(JSON.stringify({patsy:1,today,daily,dates:[...dates]}));
+    toast("Запустите Patsy в Scriptable");
+  }catch{toast("Не удалось скопировать. Проверьте доступ к буферу обмена.")}
+});
 function changePeriod(step){
   if(view==="payments")selectedBillMonth=shiftPeriod("month",paymentMonth(),step);
   else pStart=shiftPeriod(cfg.mode,pStart,step);
