@@ -1,6 +1,6 @@
 const root = new URL(self.registration.scope);
 const prefix = 'patsy-shell:' + root.pathname + ':';
-const cacheName = prefix + '1';
+const cacheName = prefix + '2';
 const shell = new URL('index.html', root).href;
 const assets = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png'].map(path => new URL(path, root).href);
 
