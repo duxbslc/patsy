@@ -189,7 +189,16 @@ textarea.inp{min-height:90px;font-size:12px;font-family:ui-monospace,Menlo,monos
 .tabs svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tabs button[aria-current="true"]{color:var(--accent)}
 
-.backdrop{position:fixed;inset:0;background:rgba(10,12,11,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+#sheetWrap{position:fixed;inset:var(--viewport-top,0px) 0 auto;margin:0;width:100%;height:100vh;height:var(--viewport-height,100dvh);max-width:none;max-height:none;box-sizing:border-box;border:none;background:transparent;color:var(--ink);padding:max(40px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(40px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));overflow:hidden}
+#sheetWrap[open]{display:flex;align-items:center;justify-content:center}
+#txForm{max-width:480px;max-height:100%;min-height:0;padding:clamp(14px,4vw,22px);gap:12px;border-radius:24px;box-shadow:0 16px 56px rgba(0,0,0,.24);overscroll-behavior:contain;animation:none}
+#txForm>*{flex-shrink:0}
+#txForm .two{grid-template-columns:repeat(2,minmax(0,1fr))}
+#txForm .field,#txForm .inp{min-width:0;max-width:100%}
+#txForm input[type=date]{appearance:none;padding-inline:6px;min-height:44px}
+#txForm .chip{padding:6px 9px;overflow-wrap:anywhere;max-width:100%}
+#fErr:empty{display:none}
+@media(max-width:359px){#txForm .two:has(#dateField:not([hidden])){grid-template-columns:1fr}}
 .sheet{background:var(--surface);width:100%;max-width:560px;border-radius:24px 24px 0 0;padding:10px 16px calc(18px + env(safe-area-inset-bottom,0px));max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:14px;animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.sheet{animation:none}}
@@ -247,8 +256,8 @@ h2{font-size:17px;letter-spacing:-.025em;text-transform:none;color:var(--ink);ma
 .bill-actions .btn{font-size:14px;padding:12px;flex:auto;border-radius:12px}
 .bill-actions .stack{width:100%;padding-top:10px;border-top:1px solid var(--line)}
 #billDialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:100dvh;background:transparent;color:var(--ink)}
-#billDialog::backdrop{background:rgba(10,12,11,.45);backdrop-filter:blur(5px)}
-body:has(#billDialog[open]){overflow:hidden}
+dialog::backdrop{background:rgba(10,12,11,.45);backdrop-filter:blur(5px)}
+body:has(dialog[open]){overflow:hidden}
 #addBill{max-height:92dvh;overscroll-behavior:contain}
 #addBill h2{margin:0;font:600 19px var(--display)}
 #addBill .field>span{font-size:13px;color:var(--ink-2)}
@@ -272,7 +281,6 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
 .tabs button{justify-content:center;font-size:clamp(10px,2.7vw,12px)}
 .tabs button[aria-current=true]{font-weight:700}
 .tabs button[aria-current=true] svg{stroke-width:2.2}
-.backdrop{backdrop-filter:blur(5px)}
 #budget{scroll-margin-top:145px}
 @media(max-width:500px){
   .top{display:grid;grid-template-columns:auto 1fr;gap:10px}
@@ -308,7 +316,6 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
   #v-stats .accs{grid-column:1/-1;grid-template-columns:1fr 1fr}
   #v-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:24px}
   #budget{grid-column:1;grid-row:1/span 3}
-  .backdrop{align-items:center}
   .sheet{border-radius:24px;padding:26px;max-width:500px}
   .toast{bottom:30px}
 }
@@ -382,9 +389,8 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
   <button data-tab="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Настройки</button>
 </div></nav>
 
-<div class="backdrop" id="sheetWrap" hidden>
+<dialog id="sheetWrap" aria-label="Операция">
   <form class="sheet" id="txForm" autocomplete="off">
-    <div class="grab"></div>
     <div class="seg" id="typeSeg" role="group" aria-label="Тип операции">
       <button type="button" data-type="exp" aria-pressed="true">Расход</button>
       <button type="button" data-type="inc" aria-pressed="false">Доход</button>
@@ -399,14 +405,14 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
     </div>
     <div class="field" id="dateField2" hidden><label for="fDate2">Дата</label><input class="inp" type="date" id="fDate2"></div>
     <div class="field"><label for="fNote">Комментарий</label><input class="inp" id="fNote" placeholder="Необязательно" maxlength="80"></div>
-    <div class="err" id="fErr"></div>
+    <div class="err" id="fErr" role="alert"></div>
     <div class="two">
       <button type="button" class="btn ghost" id="fCancel">Отмена</button>
       <button type="submit" class="btn" id="fSave">Добавить</button>
     </div>
     <button type="button" class="btn danger" id="fDel" hidden>Удалить операцию</button>
   </form>
-</div>
+</dialog>
 
 <script>
 (function(){
@@ -431,7 +437,14 @@ const MGEN=["янв","фев","мар","апр","мая","июн","июл","ав
 const MSH=["янв","фев","мар","апр","май","июн","июл","авг","сен","окт","ноя","дек"];
 const cap=s=>s[0].toUpperCase()+s.slice(1);
 const PALETTE=["#B4235A","#2F6FB0","#D08A1E","#2E8B6A","#7A4CC2","#C4553B","#3C9AA8","#8A6B3D","#5B6B7A","#A83E8C","#4F8A2B","#9A9A2E"];
-const parseAmount=s=>{const v=parseFloat(String(s).replace(/\s/g,"").replace(",","."));return isFinite(v)?Math.round(v*100)/100:NaN};
+const kopecks=value=>Math.round(value*100);
+const parseAmount=s=>{
+  const raw=String(s).trim();
+  if(!/^[+-]?(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d{1,2})?$/.test(raw))return NaN;
+  const value=Number(raw.replace(/\s/g,"").replace(",","."));
+  // Keep the rounding error below half a kopeck even after scaling by 100.
+  return Math.abs(value)<2**45?value:NaN;
+};
 
 /* ================= periods ================= */
 // anchor = first day of period (YYYY-MM-DD)
@@ -466,8 +479,8 @@ const CHUNK=3900;
 
 const Local={
   p:"patsy:",
-  keys(){const out=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(this.p))out.push(k.slice(this.p.length))}}catch(e){}return Promise.resolve(out)},
-  getMany(keys){const o={};try{keys.forEach(k=>{o[k]=localStorage.getItem(this.p+k)??""})}catch(e){}return Promise.resolve(o)},
+  keys(){const out=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith(this.p))out.push(k.slice(this.p.length))}}catch(e){return Promise.reject(e)}return Promise.resolve(out)},
+  getMany(keys){const o={};try{keys.forEach(k=>{o[k]=localStorage.getItem(this.p+k)??""})}catch(e){return Promise.reject(e)}return Promise.resolve(o)},
   set(k,v){try{localStorage.setItem(this.p+k,v)}catch(e){return Promise.reject(e)}return Promise.resolve()},
   removeMany(keys){try{keys.forEach(k=>localStorage.removeItem(this.p+k))}catch(e){}return Promise.resolve()}
 };
@@ -482,30 +495,44 @@ const Cloud={
 };
 const Store=hasCloud?Cloud:Local;
 
-// Blobs: key prefix P stored as P_0 = "<count>|<data part>", P_1.. = parts
-const chunkCount={};
-function encodeBlob(str){const parts=[];for(let i=0;i<str.length;i+=CHUNK)parts.push(str.slice(i,i+CHUNK));if(!parts.length)parts.push("");parts[0]=parts.length+"|"+parts[0];return parts}
-async function writeBlob(prefix,obj){
-  const parts=encodeBlob(JSON.stringify(obj));
-  for(let i=parts.length-1;i>=0;i--)await Store.set(prefix+"_"+i,parts[i]); // part 0 last: it carries the count
-  const old=chunkCount[prefix]||0;
-  if(old>parts.length){const rm=[];for(let i=parts.length;i<old;i++)rm.push(prefix+"_"+i);await Store.removeMany(rm)}
-  chunkCount[prefix]=parts.length;
+// The head is the commit point. Legacy heads have no generation marker.
+function unpackHead(prefix,head){
+  const match=/^(\d+)\|(?:@([a-z0-9]+)\|)?/.exec(head);
+  if(!match || +match[1]<1 || +match[1]>10000)throw Error("Invalid head");
+  const stem=prefix+"_"+(match[2]?match[2]+"_":"");
+  return {first:head.slice(match[0].length),tails:Array.from({length:+match[1]-1},(_,i)=>stem+(i+1))};
 }
-function decodeBlobs(map){
-  const groups={};
-  Object.keys(map).forEach(k=>{const m=k.match(/^(.+)_(\d+)$/);if(!m)return;(groups[m[1]]=groups[m[1]]||{})[+m[2]]=map[k]});
-  const out={};
-  Object.keys(groups).forEach(p=>{
-    const g=groups[p];if(g[0]==null)return;
-    const bar=g[0].indexOf("|");if(bar<0)return;
-    const n=+g[0].slice(0,bar);let s=g[0].slice(bar+1);
-    for(let i=1;i<n;i++){if(g[i]==null){s=null;break}s+=g[i]}
-    chunkCount[p]=Math.max(n,Object.keys(g).length);
-    if(s==null)return;
-    try{out[p]=JSON.parse(s)}catch(e){}
-  });
-  return out;
+async function readBlob(prefix,head){
+  if(!head)return null;
+  const {first,tails}=unpackHead(prefix,head);
+  const parts=await Store.getMany(tails);
+  if(tails.some(k=>!parts[k]))throw Error("Missing part");
+  const body=JSON.parse(first+tails.map(k=>parts[k]).join(""));
+  if(prefix==="cfg"?!Array.isArray(body.accounts):!Array.isArray(body.x))throw Error("Invalid data");
+  return body;
+}
+async function writeBlob(prefix,obj,previous){
+  const str=JSON.stringify(obj), generation=uid(), tails=[];
+  let first="";
+  for(let i=0;i<str.length;){
+    let end=Math.min(i+CHUNK,str.length);
+    if(/[\uD800-\uDBFF]/.test(str[end-1]))end--;
+    if(!i)first=str.slice(i,end);
+    else tails.push(str.slice(i,end));
+    i=end;
+  }
+  const keys=tails.map((_,i)=>prefix+"_"+generation+"_"+(i+1));
+  let published=false;
+  try{
+    for(let i=0;i<keys.length;i++)await Store.set(keys[i],tails[i]);
+    if(((await Store.getMany([prefix+"_0"]))[prefix+"_0"]||"")!==(previous||""))throw Error("Concurrent update");
+    published=true; // A lost acknowledgement may still mean success.
+    await Store.set(prefix+"_0",tails.length?(1+tails.length)+"|@"+generation+"|"+first:"1|"+first);
+  }catch(e){
+    if(!published)await Store.removeMany(keys).catch(()=>{});
+    throw e;
+  }
+  if(previous)await Store.removeMany(unpackHead(prefix,previous).tails).catch(()=>{});
 }
 
 /* ================= model ================= */
@@ -538,7 +565,6 @@ try{session=JSON.parse(localStorage.getItem(sessionKey)||"null")}catch{}
 let budgetCopy=null, syncing=false, syncTimer, cloudMessage="";
 let emailDraft="", loginStage="email", importSession=null;
 const cloneRecord=x=>JSON.parse(JSON.stringify(x));
-const sameRecord=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const copyKey=id=>cloudPrefix+"budget:"+id;
 
 function cloudRecords(){
@@ -569,13 +595,40 @@ function applyCloudRecords(records){
   }
   normalizeCfg();
 }
-function mergeChanges(base,local,remote){
-  const merged={...remote};
-  for(const key of new Set([...Object.keys(base),...Object.keys(local)])){
-    if(sameRecord(base[key],local[key]))continue;
-    if(Object.hasOwn(local,key))merged[key]=local[key];else delete merged[key];
+function sameRecord(a,b){
+  if(a===b)return true;
+  if(!a||!b||typeof a!=="object"||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b))return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length && keys.every(k=>Object.hasOwn(b,k)&&sameRecord(a[k],b[k]));
+}
+function chooseVersion(key,local,remote){
+  const show=value=>value===undefined?"удалено":JSON.stringify(value);
+  const choice=window.prompt("Конфликт изменений · "+key+"\n1 — на устройстве: "+show(local)+
+    "\n2 — в облаке: "+show(remote)+"\nВведите 1 или 2. Отмена отложит синхронизацию.");
+  if(choice==="1")return local;
+  if(choice==="2")return remote;
+  throw Object.assign(new Error("Конфликт отложен"),{conflict:true});
+}
+function mergeChanges(base,local,remote,resolve=chooseVersion){
+  const object=v=>v && typeof v==="object" && !Array.isArray(v);
+  function merge(key,b,l,r){
+    if(sameRecord(b,l)||sameRecord(l,r))return r;
+    if(sameRecord(b,r))return l;
+    if(object(b)&&object(l)&&object(r)){
+      const transaction=key.startsWith("tx/")&&!key.includes(" / ");
+      if(transaction&&l.type!==r.type)return resolve(key,l,r);
+      const result={...r};
+      for(const field of new Set([...Object.keys(b),...Object.keys(l)])){
+        const value=merge(key?key+" / "+field:field,b[field],l[field],r[field]);
+        if(value===undefined)delete result[field];
+        else result[field]=value;
+      }
+      if(transaction&&result.type==="tr"&&result.acc===result.to)return resolve(key,l,r);
+      return result;
+    }
+    return resolve(key,l,r);
   }
-  return merged;
+  return merge("",base,local,remote);
 }
 function persistBudget(){
   try{
@@ -632,6 +685,11 @@ async function syncBudget(){
     cloudMessage=clean?"Сохранено в облаке Supabase":"На устройстве · ждёт синхронизации";
     scheduleSync(clean?45000:0);
   }catch(error){
+    if(error.conflict){
+      cloudMessage="Конфликт изменений · в настройках нажмите «Синхронизировать»";
+      clearTimeout(syncTimer);
+      return;
+    }
     const expired=[400,401].includes(error.status);
     const needLogin=expired && !cloudMessage.includes("повторно");
     cloudMessage=expired?"На устройстве · войдите повторно в настройках":"На устройстве · ждёт синхронизации";
@@ -714,17 +772,115 @@ window.addEventListener("online",()=>scheduleSync(0));
 window.addEventListener("offline",()=>{if(budgetCopy){cloudMessage="На устройстве · без сети";setStatus()}});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)scheduleSync(0)});
 
-let chain=Promise.resolve(), pending=0;
-function queue(fn){pending++;setStatus();chain=chain.then(fn).then(()=>{pending--;setStatus()},e=>{pending--;console.error(e);setStatus("Не удалось сохранить. Проверьте интернет — данные остались на телефоне, попробуйте ещё раз.","err")});return chain}
-function cacheLocal(){if(!hasCloud)return;try{localStorage.setItem("patsy-cache",JSON.stringify({cfg,months}))}catch(e){}}
-function saveMonth(k){if(budgetCopy)return saveCloudLocal();cacheLocal();const body=encMonth(months[k]||[]);return queue(async()=>{if((months[k]||[]).length)await writeBlob(k,body);else{const n=chunkCount[k]||1;const rm=[];for(let i=0;i<n;i++)rm.push(k+"_"+i);await Store.removeMany(rm);chunkCount[k]=0}})}
-function saveCfg(){if(budgetCopy)return saveCloudLocal();cacheLocal();const c=JSON.parse(JSON.stringify(cfg));return queue(()=>writeBlob("cfg",c))}
+const journalKey="patsy-journal:"+(hasCloud?"tg:"+TG.initDataUnsafe?.user?.id:"browser");
+let journal={base:{},dirty:{},sending:{}}, pending=false, retryTimer, storageError="";
+function persistJournal(){
+  try{
+    if(!hasCloud&&!Object.keys(journal.dirty).length)localStorage.removeItem(journalKey);
+    else localStorage.setItem(journalKey,JSON.stringify(journal));
+    return true;
+  }catch{
+    storageError="Не удалось сохранить на устройстве. Не закрывайте приложение.";
+    return false;
+  }
+}
+function reconcile(k,remote){
+  const {base,dirty,sending}=journal;
+  if(Object.hasOwn(dirty,k)){
+    if(sameRecord(remote,dirty[k]))delete dirty[k];
+    else if(!sameRecord(remote,base[k]??null)&&!sameRecord(remote,sending[k])){
+      if(k==="cfg")dirty[k]=mergeChanges(base[k]||{},dirty[k],remote||{});
+      else{
+        const records=body=>Object.fromEntries(decMonth(k,body).map(t=>["tx/"+t.id,t]));
+        dirty[k]=encMonth(Object.values(mergeChanges(records(base[k]),records(dirty[k]),records(remote))));
+      }
+    }
+  }
+  delete sending[k];
+  if(remote)base[k]=remote;else delete base[k];
+  return dirty[k]||remote;
+}
+async function loadStorage(){
+  if(hasCloud&&!TG.initDataUnsafe?.user?.id)throw Error("Missing Telegram identity");
+  const saved=localStorage.getItem(journalKey);
+  if(saved)journal=JSON.parse(saved);
+  let heads;
+  try{
+    const keys=(await Store.keys()).filter(k=>/^(cfg|m\d{6})_0$/.test(k));
+    heads=await Store.getMany(keys);
+    if(keys.some(k=>!heads[k]))throw Error("Missing head");
+  }catch(e){
+    heads=null;
+    if(!saved||!hasCloud)throw e;
+    storageError="Telegram недоступен · показана локальная копия";
+  }
+  if(heads){
+    const remote={};
+    for(const k of Object.keys(journal.base)){
+      if(!heads[k+"_0"])throw Error("Previously saved data missing");
+    }
+    if(!heads.cfg_0&&Object.keys(heads).length&&!journal.dirty.cfg)throw Error("Missing config");
+    for(const key of Object.keys(heads))remote[key.slice(0,-2)]=await readBlob(key.slice(0,-2),heads[key]);
+    for(const k of new Set([...Object.keys(journal.base),...Object.keys(journal.dirty),...Object.keys(remote)])){
+      if(!Object.hasOwn(journal.dirty,k))reconcile(k,remote[k]||null);
+    }
+    persistJournal();
+  }
+  const blobs={...journal.base,...journal.dirty};
+  if(!blobs.cfg&&(storageError||Object.keys(blobs).length))throw Error("Missing config");
+  cfg=blobs.cfg?cloneRecord(blobs.cfg):DEFAULT_CFG();
+  months={};
+  for(const [k,body] of Object.entries(blobs))if(k!=="cfg")months[k]=decMonth(k,body);
+  if(!blobs.cfg)saveCfg();
+  else if(Object.keys(journal.dirty).length)flushStorage();
+}
+async function flushStorage(){
+  if(pending||!Object.keys(journal.dirty).length)return;
+  clearTimeout(retryTimer);
+  pending=true;storageError="";setStatus();
+  try{
+    while(Object.keys(journal.dirty).length){
+      const k=Object.keys(journal.dirty)[0],key=k+"_0";
+      const head=(await Store.getMany([key]))[key];
+      if(!head&&journal.base[k])throw Error("Previously saved data missing");
+      const remote=await readBlob(k,head);
+      const before=journal.dirty[k],body=reconcile(k,remote);
+      if(!sameRecord(before,body)){
+        if(k==="cfg"){cfg=cloneRecord(body);normalizeCfg();pStart=periodStart(cfg.mode,todayStr())}
+        else months[k]=decMonth(k,body);
+        if(ready)render();
+      }
+      if(journal.dirty[k]){
+        journal.sending[k]=body;
+        persistJournal();
+        await writeBlob(k,body,head);
+        journal.base[k]=body;
+        delete journal.sending[k];
+        if(journal.dirty[k]===body)delete journal.dirty[k];
+      }
+      storageError="";
+      persistJournal();
+    }
+  }catch(e){
+    if(!storageError)storageError=e.conflict?"Конфликт версий · обновите страницу для выбора":"Запись не подтверждена · повтор через 30 секунд";
+    if(!e.conflict)retryTimer=setTimeout(flushStorage,30000);
+  }finally{pending=false;setStatus()}
+}
+window.addEventListener("online",()=>{if(!session&&ready)flushStorage()});
+function saveBlob(k,body){
+  journal.dirty[k]=body;
+  persistJournal();
+  return flushStorage();
+}
+function saveMonth(k){if(budgetCopy)return saveCloudLocal();return saveBlob(k,encMonth(months[k]||[]))}
+function saveCfg(){if(budgetCopy)return saveCloudLocal();return saveBlob("cfg",cloneRecord(cfg))}
 
 function setStatus(msg,cls){
   const s=$("#status");
   if(msg){s.textContent=msg;s.className="status "+(cls||"");return}
   if(!ready)return;
   if(budgetCopy){s.textContent=cloudMessage||"На устройстве · ждёт синхронизации";s.className="status";return}
+  if(storageError){s.textContent=storageError;s.className="status err";return}
   if(pending){s.textContent="Сохраняю…";s.className="status";return}
   if(hasCloud){s.textContent="Сохранено в облаке Telegram";s.className="status ok"}
   else{s.textContent=inTG?"Telegram устарел — данные только на этом устройстве":"Открыто вне Telegram — данные только в этом браузере";s.className="status local"}
@@ -751,17 +907,10 @@ async function boot(){
     applyCloudRecords(budgetCopy.local);
     scheduleSync(0);
   }else try{
-    const keys=await Store.keys();
-    const vals=await Store.getMany(keys.filter(k=>/^(cfg|m\d{6})_\d+$/.test(k)));
-    const blobs=decodeBlobs(vals);
-    cfg=blobs.cfg||null;
-    months={};Object.keys(blobs).forEach(k=>{if(/^m\d{6}$/.test(k))months[k]=decMonth(k,blobs[k])});
-    if(!cfg){cfg=DEFAULT_CFG();saveCfg()}
+    await loadStorage();
   }catch(e){
-    console.error(e);
-    let c=null;try{c=JSON.parse(localStorage.getItem("patsy-cache")||"null")}catch(_){}
-    cfg=c&&c.cfg||DEFAULT_CFG();months=c&&c.months||{};
-    setStatus("Облако Telegram не ответило — показаны сохранённые на телефоне данные.","err");
+    setStatus("Не удалось прочитать бюджет. Данные не перезаписаны. Проверьте связь и обновите страницу.","err");
+    return;
   }
   normalizeCfg();
   pStart=periodStart(cfg.mode,todayStr());
@@ -889,9 +1038,10 @@ function renderPayments(){
 }
 
 function budgetRemaining(items,bills,limit){
-  const reserved=cfg.mode==="month"?bills.reduce((sum,r)=>sum+(r.paid||r.skipped?0:r.p.amount),0):0;
-  const spent=totals(cfg.mode==="week"?items.filter(t=>!String(t.id).startsWith("bill-")):items).exp;
-  return {spent,reserved,left:limit-spent-reserved};
+  const reserved=cfg.mode==="month"?bills.reduce((sum,r)=>sum+(r.paid||r.skipped?0:kopecks(r.p.amount)),0):0;
+  const spent=items.reduce((sum,t)=>t.type==="exp"&&!(cfg.mode==="week"&&String(t.id).startsWith("bill-"))
+    ?sum+kopecks(t.amount):sum,0);
+  return {spent:spent/100,reserved:reserved/100,left:(kopecks(limit)-spent-reserved)/100};
 }
 function renderHome(){
   const {start,end}=curRange();const items=txIn(start,end);const {inc,exp}=totals(items);
@@ -1077,6 +1227,15 @@ $("#billCancel").addEventListener("click",()=>billDialog.close());
 billDialog.addEventListener("click",e=>{if(e.target===billDialog)billDialog.close()});
 billDialog.addEventListener("close",()=>{try{TG&&TG.BackButton.hide()}catch(e){}});
 let editing=null,fType="exp",fCat=null,delArmed=false;
+const txDialog=$("#sheetWrap");
+function fitDialog(){
+  const viewport=window.visualViewport;
+  if(!viewport||!txDialog.open)return;
+  txDialog.style.setProperty("--viewport-height",viewport.height+"px");
+  txDialog.style.setProperty("--viewport-top",viewport.offsetTop+"px");
+}
+window.visualViewport?.addEventListener("resize",fitDialog);
+window.visualViewport?.addEventListener("scroll",fitDialog);
 function openSheet(tx){
   if(!ready)return;
   editing=tx||null;fType=tx?tx.type:"exp";fCat=tx?tx.cat:null;delArmed=false;
@@ -1090,12 +1249,23 @@ function openSheet(tx){
   $("#fDate").value=d;$("#fDate2").value=d;$("#fNote").value=tx&&tx.note||"";
   $("#fErr").textContent="";$("#fDel").hidden=!tx;$("#fDel").textContent="Удалить операцию";
   $("#fSave").textContent=tx?"Сохранить":"Добавить";
-  syncType();$("#sheetWrap").hidden=false;
+  syncType();txDialog.showModal();fitDialog();
+  $("#txForm").scrollTop=0;
   try{TG&&TG.BackButton.show()}catch(e){}
-  if(!tx)$("#fAmount").focus({preventScroll:true});
+  $("#fAmount").focus({preventScroll:true});
 }
-function closeSheet(){$("#sheetWrap").hidden=true;editing=null;try{TG&&TG.BackButton.hide()}catch(e){}}
-function onBack(){if(billDialog.open)billDialog.close();else if(!$("#sheetWrap").hidden)closeSheet()}
+function closeSheet(){
+  if(!txDialog.open)return;
+  const id=editing?.id;
+  txDialog.close();editing=null;
+  try{TG&&TG.BackButton.hide()}catch(e){}
+  queueMicrotask(()=>{
+    if(txDialog.open)return;
+    const origin=id && [...document.querySelectorAll("[data-edit]")].find(b=>b.dataset.edit===id);
+    (origin||$("#fab")).focus({preventScroll:true});
+  });
+}
+function onBack(){if(billDialog.open)billDialog.close();else closeSheet()}
 function syncType(){
   document.querySelectorAll("#typeSeg button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.type===fType));
   const tr=fType==="tr";
@@ -1107,7 +1277,7 @@ function syncType(){
 $("#txForm").addEventListener("submit",e=>{
   e.preventDefault();
   const amount=parseAmount($("#fAmount").value);
-  if(!(amount>0)){$("#fErr").textContent="Введите сумму больше нуля.";return}
+  if(!(amount>0)){$("#fErr").textContent="Введите сумму больше нуля, например 12,30.";return}
   const tr=fType==="tr";const date=(tr?$("#fDate2"):$("#fDate")).value;
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){$("#fErr").textContent="Укажите дату.";return}
   if(!tr&&!fCat){$("#fErr").textContent="Выберите категорию.";return}
@@ -1133,9 +1303,14 @@ $("#fDel").addEventListener("click",()=>{
 });
 $("#fCancel").addEventListener("click",closeSheet);
 $("#sheetWrap").addEventListener("click",e=>{if(e.target.id==="sheetWrap")closeSheet()});
-document.addEventListener("keydown",e=>{if(e.key==="Escape")onBack()});
+txDialog.addEventListener("cancel",e=>{e.preventDefault();closeSheet()});
 $("#typeSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(b){fType=b.dataset.type;syncType()}});
-$("#fCats").addEventListener("click",e=>{const b=e.target.closest("[data-cat]");if(b){fCat=b.dataset.cat;syncType();haptic()}});
+$("#fCats").addEventListener("click",e=>{
+  const b=e.target.closest("[data-cat]");if(!b)return;
+  fCat=b.dataset.cat;
+  $("#fCats").querySelectorAll("[data-cat]").forEach(c=>c.setAttribute("aria-pressed",c===b));
+  haptic();
+});
 
 function canHome(){try{return inTG&&TG.isVersionAtLeast("8.0")&&typeof TG.addToHomeScreen==="function"}catch(e){return false}}
 function refreshHomeStatus(){try{if(!canHome())return;TG.checkHomeScreenStatus(st=>{const h=$("#homeHint"),b=$("#addHome");if(!h||!b)return;
@@ -1147,7 +1322,7 @@ $("#fab").addEventListener("click",()=>{haptic();openSheet()});
 let swipe;
 $("#app").addEventListener("touchstart",e=>{
   swipe=null;
-  if(!ready||view==="settings"||billDialog.open||!$("#sheetWrap").hidden||
+  if(!ready||view==="settings"||billDialog.open||txDialog.open||
      e.touches.length!==1||e.target.closest("input,textarea,select,button,a,[role=button]"))return;
   const {clientX:x,clientY:y}=e.touches[0];
   if(x>30&&x<innerWidth-30)swipe={x,y,time:e.timeStamp};
@@ -1326,9 +1501,28 @@ $("#app").addEventListener("submit",e=>{
 $("#app").addEventListener("change",e=>{
   const t=e.target;
   if(t.dataset.accname!==undefined){const a=cfg.accounts.find(a=>a.id===t.dataset.accname);const n=t.value.trim();if(a&&n&&n!==a.name){a.name=n;saveCfg()}}
-  if(t.dataset.accstart!==undefined){const a=cfg.accounts.find(a=>a.id===t.dataset.accstart);const v=t.value.trim()===""?0:parseAmount(t.value);if(a&&isFinite(v)&&v!==a.start){a.start=v;saveCfg()}}
-  if(t.dataset.budtotal!==undefined){const v=t.value.trim()===""?0:parseAmount(t.value);if(isFinite(v)&&v>=0){cfg.budget[budEdit].total=v;saveCfg()}}
-  if(t.dataset.budcat!==undefined){const v=t.value.trim()===""?0:parseAmount(t.value);if(isFinite(v)&&v>=0){if(v)cfg.budget[budEdit].cats[t.dataset.budcat]=v;else delete cfg.budget[budEdit].cats[t.dataset.budcat];saveCfg()}}
+  if(!t.matches("[data-accstart],[data-budtotal],[data-budcat]"))return;
+  const v=t.value.trim()===""?0:parseAmount(t.value);
+  const balance=t.dataset.accstart!==undefined;
+  const errorId=t.id+"-error";
+  document.getElementById(errorId)?.remove();
+  if(!Number.isFinite(v)||(!balance&&v<0)){
+    const error=document.createElement("div");
+    error.id=errorId;error.className="err";error.setAttribute("role","alert");
+    t.parentElement.after(error);
+    error.textContent="Не сохранено. "+(v<0?"Лимит не может быть отрицательным.":"Введите сумму, например 12,30.");
+    t.setAttribute("aria-invalid","true");t.setAttribute("aria-describedby",errorId);
+    return;
+  }
+  t.removeAttribute("aria-invalid");t.removeAttribute("aria-describedby");
+  if(balance){
+    const a=cfg.accounts.find(a=>a.id===t.dataset.accstart);
+    if(!a||v===a.start)return;
+    a.start=v;
+  }else if(t.dataset.budtotal!==undefined)cfg.budget[budEdit].total=v;
+  else if(v)cfg.budget[budEdit].cats[t.dataset.budcat]=v;
+  else delete cfg.budget[budEdit].cats[t.dataset.budcat];
+  saveCfg();
 });
 
 async function prepareOffline(){
